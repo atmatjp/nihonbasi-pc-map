@@ -1,0 +1,7 @@
+{
+  "name": "nihonbasi-pc-map",
+  "compatibility_date": "2026-07-16",
+  "assets": {
+    "directory": "./dist"
+  }
+}
