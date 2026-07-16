@@ -18,6 +18,7 @@
   }
 
   export let selectedShop = null
+  export let onDetail = () => {}
 
   let mapEl
   let map
@@ -45,6 +46,7 @@
     markerLayer.clearLayers()
     markerByShop = new Map()
     for (const shop of shops) {
+      if (shop.closed) continue
       const cat = categories[shop.category]
       const marker = L.marker([shop.lat, shop.lng], { icon: icons[shop.category] })
       marker.bindPopup(
@@ -54,8 +56,20 @@
            <p>${shop.address}</p>
            ${shop.tel ? `<p>TEL: ${shop.tel}</p>` : ''}
            ${shop.note ? `<p class="note">${shop.note}</p>` : ''}
+           ${shop.website ? `<p><a href="${shop.website}" target="_blank" rel="noreferrer">公式サイト ↗</a></p>` : ''}
+           <button type="button" class="popup-detail-link">詳細</button>
          </div>`
       )
+      marker.on('popupopen', (e) => {
+        const el = e.popup.getElement()
+        const btn = el && el.querySelector('.popup-detail-link')
+        if (!btn || btn.dataset.bound) return
+        btn.dataset.bound = 'true'
+        L.DomEvent.on(btn, 'click', (evt) => {
+          L.DomEvent.stopPropagation(evt)
+          onDetail(shop)
+        })
+      })
       marker.addTo(markerLayer)
       markerByShop.set(shop, marker)
     }
@@ -128,5 +142,24 @@
 
   :global(.pc-map-popup .note) {
     color: #666;
+  }
+
+  :global(.popup-detail-link) {
+    display: block;
+    width: 100%;
+    margin-top: 0.5rem;
+    padding: 0.3rem 0;
+    border: 1px solid #1c2833;
+    border-radius: 4px;
+    background: #fff;
+    color: #1c2833;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :global(.popup-detail-link:hover) {
+    background: #1c2833;
+    color: #fff;
   }
 </style>

@@ -2,10 +2,24 @@
   import { onMount, onDestroy } from 'svelte'
   import MapView from './lib/MapView.svelte'
   import { shops, categories } from './lib/shops.js'
+  import { isOpenNow } from './lib/hours.js'
 
   let activeCategories = new Set(Object.keys(categories))
   let sidebarOpen = false
   let selectedShop = null
+  let detailShop = null
+  let now = Date.now()
+  let clockInterval
+  let searchQuery = ''
+  const lastUpdated = typeof __LAST_COMMIT_DATE__ !== 'undefined' ? __LAST_COMMIT_DATE__ : ''
+
+  function openDetail(shop) {
+    detailShop = shop
+  }
+
+  function closeDetail() {
+    detailShop = null
+  }
 
   function toggleSidebar() {
     sidebarOpen = !sidebarOpen
@@ -26,6 +40,7 @@
   }
 
   function selectShop(shop) {
+    if (shop.closed) return
     selectedShop = selectedShop === shop ? null : shop
     sidebarOpen = false
   }
@@ -36,15 +51,34 @@
     selectedShop = null
   }
 
+  function handleKeydown(event) {
+    if (event.key === 'Escape') closeDetail()
+  }
+
   onMount(() => {
     window.addEventListener('click', handleWindowClick)
+    window.addEventListener('keydown', handleKeydown)
+    clockInterval = setInterval(() => {
+      now = Date.now()
+    }, 30000)
   })
 
   onDestroy(() => {
     window.removeEventListener('click', handleWindowClick)
+    window.removeEventListener('keydown', handleKeydown)
+    if (clockInterval) clearInterval(clockInterval)
   })
 
-  $: visibleShops = shops.filter((s) => activeCategories.has(s.category))
+  $: query = searchQuery.trim().toLowerCase()
+  $: visibleShops = shops.filter(
+    (s) =>
+      activeCategories.has(s.category) &&
+      (!query || s.name.toLowerCase().includes(query) || s.address.toLowerCase().includes(query))
+  )
+  $: openShops = visibleShops
+    .filter((s) => !s.closed)
+    .map((s) => ({ shop: s, isOpenNow: isOpenNow(s.schedule, new Date(now)) }))
+  $: closedShops = visibleShops.filter((s) => s.closed)
 </script>
 
 <div class="layout">
@@ -76,47 +110,145 @@
     ></button>
 
     <aside class:open={sidebarOpen}>
-      <div class="filters">
-        {#each Object.entries(categories) as [key, cat]}
-          <button
-            class="filter"
-            class:active={activeCategories.has(key)}
-            style="--dot:{cat.color}"
-            on:click={() => toggleCategory(key)}
-          >
-            <span class="dot"></span>
-            {cat.label}
-          </button>
-        {/each}
+      <div class="sidebar-sticky">
+        <div class="search-box">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <line x1="13.6" y1="13.6" x2="18" y2="18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <input type="search" placeholder="店舗名・住所で検索" bind:value={searchQuery} />
+        </div>
+
+        <div class="filters">
+          {#each Object.entries(categories) as [key, cat]}
+            <button
+              class="filter"
+              class:active={activeCategories.has(key)}
+              style="--dot:{cat.color}"
+              on:click={() => toggleCategory(key)}
+            >
+              <span class="dot"></span>
+              {cat.label}
+            </button>
+          {/each}
+        </div>
       </div>
 
-      <ul class="shop-list">
-        {#each visibleShops as shop}
-          <li>
-            <button
-              class="shop-item"
-              class:selected={selectedShop === shop}
-              on:click={() => selectShop(shop)}
-            >
-              <span class="dot" style="background:{categories[shop.category].color}"></span>
-              <div>
-                <div class="name">{shop.name}</div>
-                <div class="address">{shop.address}</div>
-              </div>
-            </button>
-          </li>
-        {/each}
-      </ul>
+      <div class="sidebar-scroll">
+        <ul class="shop-list">
+          {#each openShops as { shop, isOpenNow }}
+            <li>
+              <button
+                class="shop-row"
+                class:selected={selectedShop === shop}
+                on:click={() => selectShop(shop)}
+              >
+                {#if isOpenNow !== null}
+                  <span class="status-badge" class:open={isOpenNow} class:shut={!isOpenNow}>
+                    {isOpenNow ? '営業中' : '営業終了'}
+                  </span>
+                {/if}
+                <span class="dot" style="background:{categories[shop.category].color}"></span>
+                <div class="shop-row-body">
+                  <div class="name">{shop.name}</div>
+                  <div class="address">{shop.address}</div>
+                  {#if shop.hoursText}<div class="hours">{shop.hoursText}</div>{/if}
+                </div>
+              </button>
+            </li>
+          {/each}
 
-      <p class="disclaimer">
-        ※ピンの位置は町丁目レベルの概算です。正確な位置・営業状況は各店舗の公式情報をご確認ください。
-      </p>
+          {#if !openShops.length}
+            <li class="empty">該当する店舗がありません</li>
+          {/if}
+        </ul>
+
+        {#if closedShops.length}
+          <details class="closed-section">
+            <summary>閉店・撤退した店舗 <span class="count">{closedShops.length}</span></summary>
+            <ul class="shop-list">
+              {#each closedShops as shop}
+                <li>
+                  <div class="shop-row closed">
+                    <span class="dot" style="background:{categories[shop.category].color}"></span>
+                    <div class="shop-row-body">
+                      <div class="name-row">
+                        <span class="name">{shop.name}</span>
+                        <span class="closed-tag">閉店</span>
+                      </div>
+                      <div class="address">{shop.address}</div>
+                      {#if shop.closedNote}
+                        <div class="closed-note">{shop.closedNote}</div>
+                      {/if}
+                    </div>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+
+        <p class="disclaimer">
+          ※営業時間・閉店情報は調査時点のものです。最新の営業状況は各店舗の公式情報をご確認ください。
+          {#if lastUpdated}<br />最終更新日: {lastUpdated}{/if}
+        </p>
+      </div>
     </aside>
 
     <main>
-      <MapView {selectedShop} />
+      <MapView {selectedShop} onDetail={openDetail} />
     </main>
   </div>
+
+  {#if detailShop}
+    <button class="lightbox-backdrop" aria-label="閉じる" on:click={closeDetail}></button>
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label="{detailShop.name}の詳細">
+      <button class="lightbox-close" aria-label="閉じる" on:click={closeDetail}>&times;</button>
+
+      <div class="lightbox-header">
+        <span class="dot" style="background:{categories[detailShop.category].color}"></span>
+        <h2>{detailShop.name}</h2>
+      </div>
+      <span class="lightbox-cat" style="color:{categories[detailShop.category].color}">
+        {categories[detailShop.category].label}
+      </span>
+
+      <dl class="lightbox-facts">
+        <dt>住所</dt>
+        <dd>{detailShop.address}</dd>
+        {#if detailShop.tel}
+          <dt>電話</dt>
+          <dd><a href="tel:{detailShop.tel}">{detailShop.tel}</a></dd>
+        {/if}
+        {#if detailShop.note}
+          <dt>メモ</dt>
+          <dd>{detailShop.note}</dd>
+        {/if}
+        {#if detailShop.website}
+          <dt>公式サイト</dt>
+          <dd><a href={detailShop.website} target="_blank" rel="noreferrer">{detailShop.website} ↗</a></dd>
+        {/if}
+      </dl>
+
+      <div class="lightbox-map">
+        <iframe
+          title="{detailShop.name}の地図"
+          src="https://www.google.com/maps?q={detailShop.lat},{detailShop.lng}&z=18&output=embed"
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+        ></iframe>
+      </div>
+
+      <a
+        class="lightbox-gmap-link"
+        href="https://www.google.com/maps/search/?api=1&query={detailShop.lat},{detailShop.lng}"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Google マップで開く ↗
+      </a>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -205,12 +337,23 @@
   }
 
   aside {
-    width: 280px;
+    width: 300px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     border-right: 1px solid #ddd;
-    background: #fafafa;
+    background: #f3f4f6;
+    overflow: hidden;
+  }
+
+  .sidebar-sticky {
+    flex-shrink: 0;
+    background: #fff;
+    border-bottom: 1px solid #e5e5e5;
+  }
+
+  .sidebar-scroll {
+    flex: 1;
     overflow-y: auto;
   }
 
@@ -239,11 +382,38 @@
     }
   }
 
+  .search-box {
+    position: relative;
+    margin: 0.65rem 0.75rem;
+  }
+
+  .search-box input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.35rem 0.5rem 0.35rem 1.8rem;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 0.8rem;
+  }
+
+  .search-box input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 0.55rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #999;
+    pointer-events: none;
+  }
+
   .filters {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
-    padding: 0.75rem;
+    padding: 0 0.75rem 0.65rem;
   }
 
   .filter {
@@ -274,42 +444,73 @@
   .shop-list {
     list-style: none;
     margin: 0;
-    padding: 0 0.75rem;
-    flex: 1;
+    padding: 0;
   }
 
   .shop-list li {
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid #e8e8e8;
   }
 
-  .shop-item {
+  .shop-row {
     display: flex;
     width: 100%;
     gap: 0.5rem;
     align-items: flex-start;
-    padding: 0.4rem 0.25rem;
+    padding: 0.5rem 0.75rem;
     border: none;
     background: transparent;
     text-align: left;
     font: inherit;
     cursor: pointer;
-    border-radius: 4px;
   }
 
-  .shop-item:hover {
-    background: #eef1f4;
+  .shop-row:hover {
+    background: #e9edf2;
   }
 
-  .shop-item.selected {
-    background: #e2e9f5;
+  .shop-row.selected {
+    background: #dfe7f4;
   }
 
-  .shop-list .dot {
-    width: 10px;
-    height: 10px;
+  .shop-row.closed {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .shop-row.closed .name {
+    text-decoration: line-through;
+  }
+
+  .shop-row-body {
+    min-width: 0;
+  }
+
+  .dot {
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     margin-top: 0.3rem;
     flex-shrink: 0;
+  }
+
+  .status-badge {
+    flex-shrink: 0;
+    width: 3.4em;
+    margin-top: 0.1rem;
+    padding: 1px 0;
+    border-radius: 3px;
+    text-align: center;
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  .status-badge.open {
+    background: #2e9e44;
+  }
+
+  .status-badge.shut {
+    background: #c0392b;
   }
 
   .name {
@@ -322,6 +523,78 @@
     color: #666;
   }
 
+  .hours {
+    font-size: 0.7rem;
+    color: #888;
+  }
+
+  .closed-tag {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0 0.35rem;
+    border-radius: 3px;
+    background: #999;
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-decoration: none;
+    vertical-align: middle;
+  }
+
+  .closed-note {
+    font-size: 0.7rem;
+    color: #999;
+  }
+
+  .name-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .empty {
+    list-style: none;
+    padding: 1.5rem 0.75rem;
+    font-size: 0.8rem;
+    color: #999;
+    text-align: center;
+  }
+
+  .closed-section summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #777;
+    border-top: 1px solid #ddd;
+  }
+
+  .closed-section summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .closed-section summary::before {
+    content: '▸';
+    display: inline-block;
+    font-size: 0.65rem;
+    color: #aaa;
+    transition: transform 0.15s;
+  }
+
+  .closed-section[open] summary::before {
+    transform: rotate(90deg);
+  }
+
+  .closed-section .count {
+    background: #ddd;
+    color: #555;
+    border-radius: 999px;
+    padding: 0 0.4rem;
+  }
+
   .disclaimer {
     font-size: 0.7rem;
     color: #888;
@@ -332,5 +605,119 @@
   main {
     flex: 1;
     min-width: 0;
+  }
+
+  .lightbox-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    border: none;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .lightbox {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2001;
+    width: min(420px, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    background: #fff;
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+
+  .lightbox-close {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    font-size: 1.4rem;
+    line-height: 1;
+    color: #888;
+    cursor: pointer;
+  }
+
+  .lightbox-close:hover {
+    color: #333;
+  }
+
+  .lightbox-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-right: 1.5rem;
+  }
+
+  .lightbox-header .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .lightbox-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  .lightbox-cat {
+    display: inline-block;
+    margin: 0.3rem 0 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .lightbox-facts {
+    margin: 0 0 1rem;
+    font-size: 0.85rem;
+  }
+
+  .lightbox-facts dt {
+    color: #888;
+    font-size: 0.7rem;
+    margin-top: 0.5rem;
+  }
+
+  .lightbox-facts dd {
+    margin: 0.1rem 0 0;
+  }
+
+  .lightbox-map {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #eee;
+  }
+
+  .lightbox-map iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  .lightbox-gmap-link {
+    display: block;
+    text-align: center;
+    margin-top: 0.75rem;
+    padding: 0.5rem;
+    border-radius: 6px;
+    background: #1c2833;
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .lightbox-gmap-link:hover {
+    background: #2a3b4d;
   }
 </style>
