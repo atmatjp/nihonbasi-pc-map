@@ -42,3 +42,18 @@ export function isOpenNow(schedule, atDate = new Date()) {
   const [open, close] = range
   return minutes >= toMinutes(open) && minutes < toMinutes(close)
 }
+
+// 本日の営業開始・終了時刻を分換算で返す（進捗バー計算用）
+export function getTodayRange(schedule, atDate = new Date()) {
+  if (!schedule) return null
+  const { dayIndex } = jstParts(atDate)
+  const range = schedule[DAY_KEYS[dayIndex]]
+  if (!range) return null
+  const [openText, closeText] = range
+  return { openMin: toMinutes(openText), closeMin: toMinutes(closeText), openText, closeText }
+}
+
+// 日本時間での「現在時刻」を0時からの分数で返す
+export function nowMinutesJst(atDate = new Date()) {
+  return jstParts(atDate).minutes
+}

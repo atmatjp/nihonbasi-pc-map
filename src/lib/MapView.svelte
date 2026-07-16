@@ -98,6 +98,14 @@
     if (map) map.remove()
   })
 
+  export function zoomIn() {
+    if (map) map.zoomIn()
+  }
+
+  export function zoomOut() {
+    if (map) map.zoomOut()
+  }
+
   $: if (map) {
     if (selectedShop) {
       const marker = markerByShop.get(selectedShop)
@@ -161,5 +169,11 @@
   :global(.popup-detail-link:hover) {
     background: #1c2833;
     color: #fff;
+  }
+
+  @media (max-width: 768px) {
+    :global(.leaflet-control-zoom) {
+      display: none;
+    }
   }
 </style>

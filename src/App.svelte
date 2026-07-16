@@ -2,12 +2,16 @@
   import { onMount, onDestroy } from 'svelte'
   import MapView from './lib/MapView.svelte'
   import { shops, categories } from './lib/shops.js'
-  import { isOpenNow } from './lib/hours.js'
+  import { isOpenNow, getTodayRange, nowMinutesJst } from './lib/hours.js'
+
+  const GITHUB_URL = 'https://github.com/atmatjp/nihonbasi-pc-map'
 
   let activeCategories = new Set()
   let sidebarOpen = false
   let selectedShop = null
   let detailShop = null
+  let disclaimerOpen = false
+  let mapView
   let now = Date.now()
   let clockInterval
   let searchQuery = ''
@@ -19,6 +23,14 @@
 
   function closeDetail() {
     detailShop = null
+  }
+
+  function openDisclaimer() {
+    disclaimerOpen = true
+  }
+
+  function closeDisclaimer() {
+    disclaimerOpen = false
   }
 
   function toggleSidebar() {
@@ -52,7 +64,36 @@
   }
 
   function handleKeydown(event) {
-    if (event.key === 'Escape') closeDetail()
+    if (event.key === 'Escape') {
+      closeDetail()
+      closeDisclaimer()
+    }
+  }
+
+  function formatMinutes(min) {
+    const h = Math.floor(min / 60)
+    const m = min % 60
+    if (h > 0 && m > 0) return `${h}時間${m}分`
+    if (h > 0) return `${h}時間`
+    return `${m}分`
+  }
+
+  function getHoursProgress(shop, atDate) {
+    const today = getTodayRange(shop.schedule, atDate)
+    if (!today) return { progress: null, state: null, caption: '' }
+    const nowMin = nowMinutesJst(atDate)
+    const { openMin, closeMin, openText } = today
+    if (nowMin < openMin) {
+      return { progress: 0, state: 'before', caption: `本日 ${openText} 開店` }
+    }
+    if (nowMin >= closeMin) {
+      return { progress: 100, state: 'after', caption: '本日の営業は終了しました' }
+    }
+    return {
+      progress: ((nowMin - openMin) / (closeMin - openMin)) * 100,
+      state: 'open',
+      caption: `閉店まであと${formatMinutes(closeMin - nowMin)}`
+    }
   }
 
   onMount(() => {
@@ -77,7 +118,11 @@
   )
   $: openShops = visibleShops
     .filter((s) => !s.closed)
-    .map((s) => ({ shop: s, isOpenNow: isOpenNow(s.schedule, new Date(now)) }))
+    .map((s) => ({
+      shop: s,
+      isOpenNow: isOpenNow(s.schedule, new Date(now)),
+      hoursProgress: getHoursProgress(s, new Date(now))
+    }))
   $: closedShops = visibleShops.filter((s) => s.closed)
 </script>
 
@@ -85,6 +130,7 @@
   <header>
     <button
       class="sidebar-toggle"
+      class:open={sidebarOpen}
       aria-label="店舗一覧を{sidebarOpen ? '閉じる' : '開く'}"
       aria-expanded={sidebarOpen}
       on:click={toggleSidebar}
@@ -97,6 +143,7 @@
       <h1>大阪・日本橋 PCショップマップ β</h1>
       <p>でんでんタウン周辺のパソコン関連ショップをまとめた地図です。</p>
     </div>
+    <button class="header-disclaimer-link" on:click={openDisclaimer}>免責事項</button>
   </header>
 
   <div class="body">
@@ -136,7 +183,7 @@
 
       <div class="sidebar-scroll">
         <ul class="shop-list">
-          {#each openShops as { shop, isOpenNow }}
+          {#each openShops as { shop, isOpenNow, hoursProgress }}
             <li>
               <button
                 class="shop-row"
@@ -153,6 +200,20 @@
                   <div class="name">{shop.name}</div>
                   <div class="address">{shop.address}</div>
                   {#if shop.hoursText}<div class="hours">{shop.hoursText}</div>{/if}
+                  {#if hoursProgress.progress !== null}
+                    <div class="hours-progress">
+                      <div class="hours-progress-track">
+                        <div
+                          class="hours-progress-fill"
+                          class:before={hoursProgress.state === 'before'}
+                          class:open={hoursProgress.state === 'open'}
+                          class:after={hoursProgress.state === 'after'}
+                          style="width:{hoursProgress.progress}%"
+                        ></div>
+                      </div>
+                      <div class="hours-progress-caption">{hoursProgress.caption}</div>
+                    </div>
+                  {/if}
                 </div>
               </button>
             </li>
@@ -196,9 +257,56 @@
     </aside>
 
     <main>
-      <MapView {selectedShop} onDetail={openDetail} />
+      <MapView bind:this={mapView} {selectedShop} onDetail={openDetail} />
     </main>
   </div>
+
+  <nav class="bottom-nav">
+    <button class="bottom-nav-item" aria-label="地図を拡大" on:click={() => mapView && mapView.zoomIn()}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="8" x2="12" y2="16"></line>
+        <line x1="8" y1="12" x2="16" y2="12"></line>
+      </svg>
+      <span>拡大</span>
+    </button>
+    <button class="bottom-nav-item" aria-label="地図を縮小" on:click={() => mapView && mapView.zoomOut()}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="8" y1="12" x2="16" y2="12"></line>
+      </svg>
+      <span>縮小</span>
+    </button>
+    <button class="bottom-nav-item" aria-label="地図ページを表示" on:click={closeSidebar}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+        <line x1="8" y1="2" x2="8" y2="18"></line>
+        <line x1="16" y1="6" x2="16" y2="22"></line>
+      </svg>
+      <span>地図</span>
+    </button>
+    <button class="bottom-nav-item" aria-label="免責事項" on:click={openDisclaimer}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="16" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12" y2="8"></line>
+      </svg>
+      <span>免責事項</span>
+    </button>
+    <button
+      class="bottom-nav-item"
+      aria-label="店舗一覧を{sidebarOpen ? '閉じる' : '開く'}"
+      aria-expanded={sidebarOpen}
+      on:click={toggleSidebar}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+      <span>メニュー</span>
+    </button>
+  </nav>
 
   {#if detailShop}
     <button class="lightbox-backdrop" aria-label="閉じる" on:click={closeDetail}></button>
@@ -247,6 +355,25 @@
       >
         Google マップで開く ↗
       </a>
+    </div>
+  {/if}
+
+  {#if disclaimerOpen}
+    <button class="lightbox-backdrop" aria-label="閉じる" on:click={closeDisclaimer}></button>
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label="免責事項">
+      <button class="lightbox-close" aria-label="閉じる" on:click={closeDisclaimer}>&times;</button>
+      <h2>免責事項</h2>
+      <ul class="disclaimer-list">
+        <li>本サイトは個人が独自に作成した非公式のファンサイトです。掲載している各店舗・施設・自治体・企業とは一切関係ありません。</li>
+        <li>
+          店舗情報（住所・営業時間・営業状況・電話番号等）は調査時点のものであり、正確性・最新性を保証するものではありません。ご来店の際は必ず各店舗の公式情報をご確認ください。
+        </li>
+        <li>地図データは OpenStreetMap の貢献者、および Google マップの情報を利用しています。</li>
+        <li>本サイトの情報を利用したことにより生じたいかなる損害についても、作成者は一切の責任を負いません。</li>
+        <li>
+          ソースコードは <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a> で公開しています。
+        </li>
+      </ul>
     </div>
   {/if}
 </div>
@@ -317,6 +444,70 @@
     height: 2px;
     background: #fff;
     border-radius: 1px;
+    transition:
+      transform 0.25s ease,
+      opacity 0.25s ease;
+  }
+
+  .sidebar-toggle.open .bar:nth-child(1) {
+    transform: translateY(6px) rotate(45deg);
+  }
+
+  .sidebar-toggle.open .bar:nth-child(2) {
+    opacity: 0;
+  }
+
+  .sidebar-toggle.open .bar:nth-child(3) {
+    transform: translateY(-6px) rotate(-45deg);
+  }
+
+  .header-disclaimer-link {
+    flex-shrink: 0;
+    margin-left: auto;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: transparent;
+    color: #fff;
+    border-radius: 999px;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .header-disclaimer-link:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .bottom-nav {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1500;
+    background: #fff;
+    border-top: 1px solid #ddd;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .bottom-nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 0.4rem 0 0.3rem;
+    border: none;
+    background: transparent;
+    color: #444;
+    font-size: 0.6rem;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .bottom-nav-item svg {
+    width: 20px;
+    height: 20px;
   }
 
   .body {
@@ -337,7 +528,7 @@
   }
 
   aside {
-    width: 300px;
+    width: 360px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -362,16 +553,19 @@
       display: flex;
     }
 
+    .header-disclaimer-link {
+      display: none;
+    }
+
     .backdrop.visible {
       display: block;
     }
 
     aside {
       position: absolute;
-      inset: 0 auto 0 0;
+      inset: 0;
       z-index: 1000;
-      width: 85%;
-      max-width: 320px;
+      width: 100%;
       transform: translateX(-100%);
       transition: transform 0.25s ease;
       box-shadow: 2px 0 8px rgba(0, 0, 0, 0.25);
@@ -379,6 +573,14 @@
 
     aside.open {
       transform: translateX(0);
+    }
+
+    .sidebar-scroll {
+      padding-bottom: 54px;
+    }
+
+    .bottom-nav {
+      display: flex;
     }
   }
 
@@ -480,6 +682,7 @@
   }
 
   .shop-row-body {
+    flex: 1;
     min-width: 0;
   }
 
@@ -522,7 +725,40 @@
   }
 
   .hours {
+    margin-top: 0.15rem;
     font-size: 0.7rem;
+    color: #888;
+  }
+
+  .hours-progress {
+    margin-top: 0.3rem;
+  }
+
+  .hours-progress-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 3px;
+    background: #e2e2e2;
+    overflow: hidden;
+  }
+
+  .hours-progress-fill {
+    height: 100%;
+    border-radius: 3px;
+  }
+
+  .hours-progress-fill.open {
+    background: #2e9e44;
+  }
+
+  .hours-progress-fill.before,
+  .hours-progress-fill.after {
+    background: #bbb;
+  }
+
+  .hours-progress-caption {
+    margin-top: 0.15rem;
+    font-size: 0.68rem;
     color: #888;
   }
 
@@ -717,5 +953,17 @@
 
   .lightbox-gmap-link:hover {
     background: #2a3b4d;
+  }
+
+  .disclaimer-list {
+    margin: 0.75rem 0 0;
+    padding-left: 1.1rem;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: #333;
+  }
+
+  .disclaimer-list li {
+    margin-bottom: 0.6rem;
   }
 </style>
