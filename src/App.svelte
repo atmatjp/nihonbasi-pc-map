@@ -4,7 +4,7 @@
   import { shops, categories } from './lib/shops.js'
   import { isOpenNow } from './lib/hours.js'
 
-  let activeCategories = new Set(Object.keys(categories))
+  let activeCategories = new Set()
   let sidebarOpen = false
   let selectedShop = null
   let detailShop = null
@@ -72,7 +72,7 @@
   $: query = searchQuery.trim().toLowerCase()
   $: visibleShops = shops.filter(
     (s) =>
-      activeCategories.has(s.category) &&
+      (activeCategories.size === 0 || activeCategories.has(s.category)) &&
       (!query || s.name.toLowerCase().includes(query) || s.address.toLowerCase().includes(query))
   )
   $: openShops = visibleShops
@@ -94,7 +94,7 @@
       <span class="bar"></span>
     </button>
     <div class="header-text">
-      <h1>大阪・日本橋 PCショップマップ</h1>
+      <h1>大阪・日本橋 PCショップマップ β</h1>
       <p>でんでんタウン周辺のパソコン関連ショップをまとめた地図です。</p>
     </div>
   </header>
@@ -420,17 +420,15 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    border: 1px solid #ccc;
+    border: 2px solid #ddd;
     background: #fff;
     border-radius: 999px;
     padding: 0.3rem 0.6rem;
     font-size: 0.75rem;
     cursor: pointer;
-    opacity: 0.45;
   }
 
   .filter.active {
-    opacity: 1;
     border-color: var(--dot);
   }
 
