@@ -17,7 +17,6 @@
     violet: violetMarker
   }
 
-  export let activeCategories
   export let selectedShop = null
 
   let mapEl
@@ -45,8 +44,7 @@
     if (!markerLayer) return
     markerLayer.clearLayers()
     markerByShop = new Map()
-    const visibleShops = shops.filter((shop) => activeCategories.has(shop.category))
-    for (const shop of visibleShops) {
+    for (const shop of shops) {
       const cat = categories[shop.category]
       const marker = L.marker([shop.lat, shop.lng], { icon: icons[shop.category] })
       marker.bindPopup(
@@ -85,11 +83,6 @@
   onDestroy(() => {
     if (map) map.remove()
   })
-
-  $: if (markerLayer) {
-    activeCategories
-    renderMarkers()
-  }
 
   $: if (map) {
     if (selectedShop) {

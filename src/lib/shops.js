@@ -37,6 +37,24 @@ export const shops = [
     note: 'ジャンク・中古パーツ'
   },
   {
+    name: '千石電商 大阪日本橋店',
+    category: 'parts',
+    address: '大阪市浪速区日本橋4-6-13 NTビル1F',
+    tel: '06-6649-2001',
+    lat: 34.659000,
+    lng: 135.506622,
+    note: '電子部品・工具の総合専門店'
+  },
+  {
+    name: 'シリコンハウス共立',
+    category: 'parts',
+    address: '大阪市浪速区日本橋5-8-26',
+    tel: '06-6644-4446',
+    lat: 34.658100,
+    lng: 135.505890,
+    note: '電子部品・キット類の専門店'
+  },
+  {
     name: '上新電機 日本橋本館',
     category: 'general',
     address: '大阪市浪速区日本橋4-9-1',

@@ -114,7 +114,7 @@
     </aside>
 
     <main>
-      <MapView {activeCategories} {selectedShop} />
+      <MapView {selectedShop} />
     </main>
   </div>
 </div>
