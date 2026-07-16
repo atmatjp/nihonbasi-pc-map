@@ -1,9 +1,11 @@
 <script>
+  import { onMount, onDestroy } from 'svelte'
   import MapView from './lib/MapView.svelte'
   import { shops, categories } from './lib/shops.js'
 
   let activeCategories = new Set(Object.keys(categories))
   let sidebarOpen = false
+  let selectedShop = null
 
   function toggleSidebar() {
     sidebarOpen = !sidebarOpen
@@ -22,6 +24,25 @@
     }
     activeCategories = next
   }
+
+  function selectShop(shop) {
+    selectedShop = selectedShop === shop ? null : shop
+    sidebarOpen = false
+  }
+
+  function handleWindowClick(event) {
+    if (!selectedShop) return
+    if (event.target.closest('.shop-list li, .leaflet-marker-icon, .leaflet-popup')) return
+    selectedShop = null
+  }
+
+  onMount(() => {
+    window.addEventListener('click', handleWindowClick)
+  })
+
+  onDestroy(() => {
+    window.removeEventListener('click', handleWindowClick)
+  })
 
   $: visibleShops = shops.filter((s) => activeCategories.has(s.category))
 </script>
@@ -72,11 +93,17 @@
       <ul class="shop-list">
         {#each visibleShops as shop}
           <li>
-            <span class="dot" style="background:{categories[shop.category].color}"></span>
-            <div>
-              <div class="name">{shop.name}</div>
-              <div class="address">{shop.address}</div>
-            </div>
+            <button
+              class="shop-item"
+              class:selected={selectedShop === shop}
+              on:click={() => selectShop(shop)}
+            >
+              <span class="dot" style="background:{categories[shop.category].color}"></span>
+              <div>
+                <div class="name">{shop.name}</div>
+                <div class="address">{shop.address}</div>
+              </div>
+            </button>
           </li>
         {/each}
       </ul>
@@ -87,7 +114,7 @@
     </aside>
 
     <main>
-      <MapView {activeCategories} />
+      <MapView {activeCategories} {selectedShop} />
     </main>
   </div>
 </div>
@@ -252,11 +279,29 @@
   }
 
   .shop-list li {
+    border-bottom: 1px solid #eee;
+  }
+
+  .shop-item {
     display: flex;
+    width: 100%;
     gap: 0.5rem;
     align-items: flex-start;
-    padding: 0.4rem 0;
-    border-bottom: 1px solid #eee;
+    padding: 0.4rem 0.25rem;
+    border: none;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+
+  .shop-item:hover {
+    background: #eef1f4;
+  }
+
+  .shop-item.selected {
+    background: #e2e9f5;
   }
 
   .shop-list .dot {

@@ -18,10 +18,12 @@
   }
 
   export let activeCategories
+  export let selectedShop = null
 
   let mapEl
   let map
   let markerLayer
+  let markerByShop = new Map()
 
   const NIPPONBASHI_CENTER = [34.6608, 135.5060]
 
@@ -42,8 +44,9 @@
   function renderMarkers() {
     if (!markerLayer) return
     markerLayer.clearLayers()
-    for (const shop of shops) {
-      if (!activeCategories.has(shop.category)) continue
+    markerByShop = new Map()
+    const visibleShops = shops.filter((shop) => activeCategories.has(shop.category))
+    for (const shop of visibleShops) {
       const cat = categories[shop.category]
       const marker = L.marker([shop.lat, shop.lng], { icon: icons[shop.category] })
       marker.bindPopup(
@@ -56,14 +59,18 @@
          </div>`
       )
       marker.addTo(markerLayer)
+      markerByShop.set(shop, marker)
     }
   }
 
   onMount(() => {
     map = L.map(mapEl, {
       center: NIPPONBASHI_CENTER,
-      zoom: 16
+      zoom: 16,
+      zoomControl: false
     })
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map)
 
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:
@@ -82,6 +89,18 @@
   $: if (markerLayer) {
     activeCategories
     renderMarkers()
+  }
+
+  $: if (map) {
+    if (selectedShop) {
+      const marker = markerByShop.get(selectedShop)
+      if (marker) {
+        map.panTo(marker.getLatLng())
+        marker.openPopup()
+      }
+    } else {
+      map.closePopup()
+    }
   }
 </script>
 
